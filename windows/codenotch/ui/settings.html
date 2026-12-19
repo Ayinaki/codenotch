@@ -1476,8 +1476,8 @@ document.getElementById('close').addEventListener('click', () => {
 });
 
 /* ---- providers ---------------------------------------------------------- */
-const ORDER = ['claude', 'codex', 'glm', 'opencode', 'commandcode', 'cursor', 'grok', 'copilot', 'gemini', 'deepseek', 'qoder', 'mistral', 'workbuddy'];
-const FALLBACK_LABEL = { claude:'Claude', codex:'Codex', glm:'z.ai', opencode:'OpenCode', commandcode:'Command Code', cursor:'Cursor', grok:'Grok', copilot:'GitHub Copilot', gemini:'Antigravity', deepseek:'DeepSeek Harness', qoder:'Qoder', mistral:'Mistral', workbuddy:'WorkBuddy' };
+const ORDER = ['claude', 'codex', 'glm', 'opencode', 'commandcode', 'cursor', 'grok', 'copilot', 'gemini', 'deepseek', 'qoder', 'mistral', 'workbuddy', 'freebuff', 'freecode'];
+const FALLBACK_LABEL = { claude:'Claude', codex:'Codex', glm:'z.ai', opencode:'OpenCode', commandcode:'Command Code', cursor:'Cursor', grok:'Grok', copilot:'GitHub Copilot', gemini:'Antigravity', deepseek:'DeepSeek Harness', qoder:'Qoder', mistral:'Mistral', workbuddy:'WorkBuddy', freebuff:'Freebuff', freecode:'FreeCode' };
 let options = [];      // [{id,label,status,used}] from get_tray_options
 let glyphs = {};       // id -> {kind:'svg'|'png'|'appicon', svg, url}
 function providerList(){
@@ -1486,6 +1486,13 @@ function providerList(){
 function statusText(p){
   if(p.id === 'workbuddy' && (p.status === 'absent' || !p.status)){
     return ui('WorkBuddy has never run on this account', 'WorkBuddy has never run on this account');
+  }
+  if(p.id === 'freecode'){
+    if(p.note) return p.note;
+    if(p.status === 'absent' || !p.status) return ui('Not signed in. Signing in gives Codenotch its own FreeCode login, separate from the FreeCode app, and checks your daily allowance on FreeCode\'s servers every 15 minutes.', 'Not signed in. Signing in gives Codenotch its own FreeCode login, separate from the FreeCode app, and checks your daily allowance on FreeCode\'s servers every 15 minutes.');
+  }
+  if(p.id === 'freebuff' && (p.status === 'absent' || !p.status)){
+    return ui('Freebuff Desktop has never run on this account', 'Freebuff Desktop has never run on this account');
   }
   if(p.id === 'mistral'){
     if(p.status === 'absent' || !p.status) return ui('No API key discovered — set MISTRAL_API_KEY, mistral.json, or ~/.vibe/.env', 'No API key discovered — set MISTRAL_API_KEY, mistral.json, or ~/.vibe/.env');
@@ -1607,6 +1614,12 @@ function accountBlock(p, isOn, locked){
   }
   if(p.id === 'claude'){
     h += hooksHtml();
+  }
+  if(p.id === 'freecode'){
+    const signedIn = p.status && p.status !== 'absent';
+    h += '<div class="acct-sub"><span>' + esc(ui('Codenotch\'s FreeCode login', 'Codenotch\'s FreeCode login')) + '</span>'
+      + (signedIn ? '<button class="btn" data-freecode="out">' + esc(ui('Sign out', 'Sign out')) + '</button>'
+                  : '<button class="btn" data-freecode="in">' + esc(ui('Sign in…', 'Sign in…')) + '</button>') + '</div>';
   }
   return h + '</div>';
 }
@@ -1786,6 +1799,14 @@ accountsPane.addEventListener('click', e => {
   const add = e.target.closest('[data-claude-add]');
   if(add){ add.disabled = true; addClaude(); return; }
   if(e.target.closest('[data-remote="hooks"]')) hooks.toggle();
+  const fc = e.target.closest('[data-freecode]');
+  if(fc){
+    fc.disabled = true;
+    invoke(fc.dataset.freecode === 'in' ? 'freecode_sign_in' : 'freecode_sign_out')
+      .then(r => { if(r && r.user_code) toast(ui('Approve code', 'Approve code') + ' ' + r.user_code); refreshOptions(); })
+      .catch(err => { fc.disabled = false; strip('FreeCode: ' + errText(err)); });
+    return;
+  }
 });
 accountsPane.addEventListener('change', e => {
   const dsBox = e.target.closest('[data-ds]');
@@ -2412,6 +2433,8 @@ function boot(){
   try { window.__TAURI__.event.listen('claude_accounts_changed', () => refreshClaude()); } catch(e) { /* read again on focus */ }
   try { window.__TAURI__.event.listen('mistral', () => refreshOptions()); } catch(e) { /* read again on focus */ }
   try { window.__TAURI__.event.listen('workbuddy', () => refreshOptions()); } catch(e) { /* read again on focus */ }
+  try { window.__TAURI__.event.listen('freebuff', () => refreshOptions()); } catch(e) { /* read again on focus */ }
+  try { window.__TAURI__.event.listen('freecode', () => refreshOptions()); } catch(e) { /* read again on focus */ }
   // The window stays hidden until this first state is drawn (settings_window.rs), so it opens already
   // translated and with every switch where it belongs. A read that hangs holds it back 1.5 s at most.
   Promise.race([Promise.allSettled(first), new Promise(r => setTimeout(r, 1500))])

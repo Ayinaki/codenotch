@@ -84,6 +84,8 @@ pub fn run() -> String {
     o += &format!("  {}\n", crate::qoder::probe());
     o += &format!("  {}\n", crate::mistral::probe());
     o += &format!("  {}\n", crate::workbuddy::probe());
+    o += &format!("  {}\n", crate::freebuff::probe());
+    o += &format!("  {}\n", crate::freecode::probe());
     o += &format!("  {}\n", crate::antigravity::probe());
     o += &format!("\nprovider glyphs:\n{}\n", crate::glyphs::probe());
     o += &format!("\nworking state:\n  {}\n", crate::activity::probe());

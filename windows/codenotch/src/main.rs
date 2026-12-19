@@ -37,6 +37,8 @@ mod commandcode;
 mod qoder;
 mod mistral;
 mod workbuddy;
+mod freebuff;
+mod freecode;
 mod agy_cli;
 mod glyphs;
 mod trayicon;
@@ -93,6 +95,10 @@ pub struct AppState {
     pub mistral: Mutex<usage::UsageSnapshot>,
     /// WorkBuddy session snapshot, read from ~/.workbuddy/workbuddy.db's session_usage table.
     pub workbuddy: Mutex<usage::UsageSnapshot>,
+    /// Freebuff token use, read only from Freebuff Desktop's local project databases (no network).
+    pub freebuff: Mutex<usage::UsageSnapshot>,
+    /// FreeCode daily allowance, through Codenotch's own opt-in FreeCode sign-in.
+    pub freecode: Mutex<usage::UsageSnapshot>,
     /// Provider glyph cache, collected at launch and again on a tray refresh
     pub glyphs: Mutex<std::collections::HashMap<String, glyphs::Glyph>>,
     /// Working state of the non-Claude providers (Cursor reports it; Codex and Antigravity are inferred from recent writes)
@@ -655,6 +661,8 @@ pub(crate) fn refresh_provider(_app: &AppHandle, provider: &str) -> bool {
         "qoder" => qoder::request_refresh(),
         "mistral" => mistral::request_refresh(),
         "workbuddy" => workbuddy::request_refresh(),
+        "freebuff" => freebuff::request_refresh(),
+        "freecode" => freecode::request_refresh(),
         _ => return false,
     }
     true
@@ -712,6 +720,16 @@ fn get_mistral(state: tauri::State<AppState>) -> usage::UsageSnapshot {
 #[tauri::command]
 fn get_workbuddy(state: tauri::State<AppState>) -> usage::UsageSnapshot {
     state.workbuddy.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn get_freebuff(state: tauri::State<AppState>) -> usage::UsageSnapshot {
+    state.freebuff.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn get_freecode(state: tauri::State<AppState>) -> usage::UsageSnapshot {
+    state.freecode.lock().unwrap().clone()
 }
 
 #[tauri::command]
@@ -787,6 +805,8 @@ pub(crate) fn provider_page(provider: &str) -> Option<(&'static str, &'static st
         "mistral" => ("https://console.mistral.ai/billing", "console.mistral.ai"),
         // WorkBuddy's own site; the usage it meters is local to the app, not a web dashboard
         "workbuddy" => ("https://www.workbuddy.cn", "workbuddy.cn"),
+        "freebuff" => ("https://freebuff.com", "freebuff.com"),
+        "freecode" => ("https://freecode.sh/account", "freecode.sh"),
         _ => return None,
     })
 }
@@ -1364,6 +1384,9 @@ fn ring_window<'a>(
         // WorkBuddy's ring is the context window its session is filling; the credit row has no
         // denominator, so it must not fall through to Antigravity's lane picker and be ringed
         "workbuddy" => by_id("context").or_else(|| windows.iter().find(|w| w.metered())),
+        // The latest thread's context when one is running, else today's tokens as an amount (as DeepSeek shows credits)
+        "freebuff" => by_id("context").or_else(|| by_id("today")),
+        "freecode" => by_id("today"),
         _ => antigravity_lane(windows, antigravity_limit, antigravity_model),
     }
 }
@@ -1427,6 +1450,8 @@ pub(crate) fn snapshot_of(app: &AppHandle, id: &str) -> usage::UsageSnapshot {
         "qoder" => lock_or_recover(&st.qoder).clone(),
         "mistral" => lock_or_recover(&st.mistral).clone(),
         "workbuddy" => lock_or_recover(&st.workbuddy).clone(),
+        "freebuff" => lock_or_recover(&st.freebuff).clone(),
+        "freecode" => lock_or_recover(&st.freecode).clone(),
         _ => lock_or_recover(&st.usage).clone(),
     }
 }
@@ -2086,12 +2111,14 @@ pub fn provider_label(id: &str) -> &'static str {
         "qoder" => "Qoder",
         "mistral" => "Mistral",
         "workbuddy" => "WorkBuddy",
+        "freebuff" => "Freebuff",
+        "freecode" => "FreeCode",
         _ => "Claude",
     }
 }
 
 /// Every provider the tray menu can offer, in the order the notch shows them.
-pub const TRAY_PROVIDER_IDS: [&str; 13] = ["claude", "codex", "glm", "opencode", "commandcode", "cursor", "grok", "copilot", "gemini", "deepseek", "qoder", "mistral", "workbuddy"];
+pub const TRAY_PROVIDER_IDS: [&str; 15] = ["claude", "codex", "glm", "opencode", "commandcode", "cursor", "grok", "copilot", "gemini", "deepseek", "qoder", "mistral", "workbuddy", "freebuff", "freecode"];
 
 /// Keeps the tray menu current. macOS rebuilds its menu as it opens; Tauri has no such hook, so it
 /// is rebuilt whenever a reading changes, and once a minute besides — otherwise "Resets in 12 min"
@@ -2315,6 +2342,8 @@ fn main() {
             qoder: Mutex::new(qoder::load_persisted()),
             mistral: Mutex::new(mistral::load_persisted()),
             workbuddy: Mutex::new(workbuddy::load_persisted()),
+            freebuff: Mutex::new(freebuff::load_persisted()),
+            freecode: Mutex::new(freecode::load_persisted()),
             glyphs: Mutex::new(Default::default()),
             activity: Mutex::new(Vec::new()),
         })
@@ -2359,6 +2388,10 @@ fn main() {
             get_qoder,
             get_mistral,
             get_workbuddy,
+            get_freebuff,
+            get_freecode,
+            freecode::freecode_sign_in,
+            freecode::freecode_sign_out,
             get_glyphs,
             get_activity,
             open_data_dir,
@@ -2476,6 +2509,8 @@ fn main() {
             qoder::start(handle.clone());
             mistral::start(handle.clone());
             workbuddy::start(handle.clone());
+            freebuff::start(handle.clone());
+            freecode::start(handle.clone());
             activity::start(handle.clone());
             reset_watch::start(handle.clone());
             // Collecting glyphs may read icon resources out of a few executables; do it off the main thread and push when done

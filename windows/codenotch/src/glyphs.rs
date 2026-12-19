@@ -26,10 +26,10 @@ pub struct Glyph {
     pub source: String,
 }
 
-pub const IDS: [&str; 12] = ["claude", "codex", "cursor", "grok", "copilot", "gemini", "opencode", "commandcode", "deepseek", "qoder", "mistral", "workbuddy"];
+pub const IDS: [&str; 14] = ["claude", "codex", "cursor", "grok", "copilot", "gemini", "opencode", "commandcode", "deepseek", "qoder", "mistral", "workbuddy", "freebuff", "freecode"];
 
 /// Built-in artwork (@lobehub/icons-static-svg, MIT): the OpenAI mark for codex (matching upstream's glyph choice), the Antigravity mark for gemini
-pub(crate) const BUILTIN: [(&str, &str); 12] = [
+pub(crate) const BUILTIN: [(&str, &str); 14] = [
     ("claude", include_str!("../glyphs/claude.svg")),
     ("codex", include_str!("../glyphs/codex.svg")),
     ("cursor", include_str!("../glyphs/cursor.svg")),
@@ -42,6 +42,8 @@ pub(crate) const BUILTIN: [(&str, &str); 12] = [
     ("qoder", include_str!("../glyphs/qoder.svg")),
     ("mistral", include_str!("../glyphs/mistral.svg")),
     ("workbuddy", include_str!("../glyphs/workbuddy.svg")),
+    ("freebuff", include_str!("../glyphs/freebuff.svg")),
+    ("freecode", include_str!("../glyphs/freecode.svg")),
 ];
 
 /// Minimal SVG sanitising before inlining into the DOM: drop <script> blocks and on*="…" event
@@ -295,7 +297,7 @@ pub fn collect() -> HashMap<String, Glyph> {
                 found = Some(Glyph {
                     kind: "svg".into(),
                     svg: sanitize_svg(svg),
-                    source: if id == "commandcode" { "built-in · macOS Command Code asset" } else { "built-in · @lobehub/icons-static-svg 1.95.0 (MIT)" }.into(),
+                    source: if id == "commandcode" { "built-in · macOS Command Code asset" } else if id == "freebuff" || id == "freecode" { "built-in · the app's own mark, recoloured to the theme" } else { "built-in · @lobehub/icons-static-svg 1.95.0 (MIT)" }.into(),
                     ..Default::default()
                 });
             }

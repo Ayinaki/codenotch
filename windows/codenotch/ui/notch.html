@@ -642,6 +642,8 @@ let qoderSnap={status:'absent',windows:[],fetched_at:0,note:''};
 let mistralSnap={status:'absent',windows:[],fetched_at:0,note:''};
 // WorkBuddy session: context window (ring) and credits spent (card), from its own SQLite store
 let workbuddySnap={status:'absent',windows:[],fetched_at:0,note:''};
+let freebuffSnap={status:'absent',windows:[],fetched_at:0,note:''};
+let freecodeSnap={status:'absent',windows:[],fetched_at:0,note:''};
 let agSnap={status:'absent',windows:[],fetched_at:0,note:''};
 let glyphs={}; // id → {kind:'mark'|'appicon', url}
 let activity=[]; // working state of the non-Claude providers: {provider,state:'busy'|'waiting',name,detail,since}
@@ -1565,6 +1567,8 @@ function providers(){
   if(qoderSnap.status!=='absent') list.push({id:'qoder',base:'qoder',name:'Qoder',glyph:'Q',snap:qoderSnap});
   if(mistralSnap.status!=='absent'&&headlineOf(mistralSnap,'mistral')) list.push({id:'mistral',base:'mistral',name:'Mistral',glyph:'M',snap:mistralSnap});
   if(workbuddySnap.status!=='absent'&&headlineOf(workbuddySnap,'workbuddy')) list.push({id:'workbuddy',base:'workbuddy',name:'WorkBuddy',glyph:'Wb',snap:workbuddySnap});
+  if(freebuffSnap.status!=='absent'&&headlineOf(freebuffSnap,'freebuff')) list.push({id:'freebuff',base:'freebuff',name:'Freebuff',glyph:'Fb',snap:freebuffSnap});
+  if(freecodeSnap.status!=='absent'&&headlineOf(freecodeSnap,'freecode')) list.push({id:'freecode',base:'freecode',name:'FreeCode',glyph:'Fc',snap:freecodeSnap});
   if(Array.isArray(notchSlots)&&notchSlots.length){
     const picked=list.filter(p=>!!slotFor(p.base));
     // Never leave the notch with nothing in it: an empty result means the choice no longer matches
@@ -1605,6 +1609,8 @@ function headlineOf(snap,id){
   if(id==='mistral') return ws[0];
   // The context window is WorkBuddy's only real share of a limit; its credits row carries no arc
   if(id==='workbuddy') return byId('context')||ws.find(w=>w.count==null&&w.amount==null)||ws[0];
+  if(id==='freebuff') return byId('context')||byId('today');
+  if(id==='freecode') return byId('today');
   const isArgon=w=>(w.id&&w.id.toLowerCase().includes('argon'))||(w.label&&w.label.toLowerCase().includes('argon'));
   const isClaude5h=w=>!isArgon(w)&&((w.id&&(w.id.toLowerCase().includes('claude')||w.id.toLowerCase().includes('gpt')||w.id.toLowerCase().includes('3p')))||(w.group&&w.group.toLowerCase().includes('claude')))&&laneIs(w,'5h');
   const isGemini5h=w=>((w.id&&w.id.toLowerCase().includes('gemini'))||(w.group&&w.group.toLowerCase().includes('gemini')))&&laneIs(w,'5h');
@@ -1656,6 +1662,8 @@ function weeklyOf(snap,id){
   if(id==='qoder') return null; // one plan window renewing at expiresAt; nothing weekly
   if(id==='mistral') return null; // monthly currency budgets only; nothing weekly
   if(id==='workbuddy') return null; // a session's context window has no weekly companion
+  if(id==='freebuff') return null; // token totals are amounts, not a weekly limit
+  if(id==='freecode') return byId('promo')||byId('promo2'); // the promo model's allowance (Gemini Helium) as the second ring
   const fam=ws.filter(w=>laneFamily(w)===agPrefs.model), lanes=fam.length?fam:ws;
   return tightestOf(lanes.filter(w=>laneIs(w,'weekly')));
 }
@@ -2692,6 +2700,10 @@ invoke('get_qoder').then(u=>{qoderSnap=u||qoderSnap;renderRing();}).catch(()=>{}
 listen('mistral',e=>{mistralSnap=e.payload||mistralSnap;settle('mistral');renderRing();if(card.classList.contains('show'))renderCard();}).catch(()=>{});
 listen('workbuddy',e=>{workbuddySnap=e.payload||workbuddySnap;settle('workbuddy');renderRing();if(card.classList.contains('show'))renderCard();}).catch(()=>{});
 invoke('get_workbuddy').then(u=>{workbuddySnap=u||workbuddySnap;renderRing();}).catch(()=>{});
+listen('freebuff',e=>{freebuffSnap=e.payload||freebuffSnap;settle('freebuff');renderRing();if(card.classList.contains('show'))renderCard();}).catch(()=>{});
+invoke('get_freebuff').then(u=>{freebuffSnap=u||freebuffSnap;renderRing();}).catch(()=>{});
+listen('freecode',e=>{freecodeSnap=e.payload||freecodeSnap;settle('freecode');renderRing();if(card.classList.contains('show'))renderCard();}).catch(()=>{});
+invoke('get_freecode').then(u=>{freecodeSnap=u||freecodeSnap;renderRing();}).catch(()=>{});
 invoke('get_mistral').then(u=>{mistralSnap=u||mistralSnap;renderRing();}).catch(()=>{});
 invoke('get_notch_slots').then(v=>{if(Array.isArray(v)){notchSlots=v;renderRing();}}).catch(()=>{});
 listen('notch_slots',e=>{

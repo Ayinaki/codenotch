@@ -18,6 +18,8 @@ The SVG files in this directory come from the npm package `@lobehub/icons-static
 | qoder.svg | icons/qoder.svg | Qoder cell |
 | mistral.svg | icons/mistral.svg | Mistral cell |
 
+`freebuff.svg` is Freebuff's own logo (`src/ui/shell/freebuff-logo.svg` in the Freebuff Desktop app), with its fill changed to `currentColor` so it follows the theme. `freecode.svg` is FreeCode's mark (`dist/brand/mark.svg` in the FreeCode app) redrawn in one colour: the front plate as an outline with the shell glyphs inside, the back plate as a sliver behind it (no masks or ids, so every inlined copy draws the same). FreeCode's file credits its shell glyphs as derived from the official Bash artwork, © 2016 Free Software Foundation, designed by ProspectOne (https://github.com/odb/official-bash-logo), under the Free Art License 1.3 (https://artlibre.org/licence/lal/en/). Neither has a LobeHub mark. Freebuff and FreeCode are trademarks of Freebuff, Inc. and Freecode Inc.; the marks are used only to identify the product whose usage is shown.
+
 MIT License — Copyright (c) LobeHub. See that repository's LICENSE.
 
 **Trademarks**: these marks are trademarks of Anthropic, OpenAI, Anysphere (Cursor), xAI (Grok), GitHub
