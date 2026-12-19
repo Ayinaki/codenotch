@@ -19,6 +19,9 @@
 //!     (the model can think for a long time between steps, hence the wide window).
 //!   - OpenCode: `time_updated` on a non-idle `session_v2` row in opencode.db, touched within the
 //!     last 2 minutes = working; the card names the session, its model and its recorded cost.
+//!   - FreeCode: built on OpenCode, it keeps the same `session_v2` table in its own
+//!     `~/.freecode/native/data/opencode/opencode.db`, read the same way (read-only, local only, no
+//!     network). Its rows also carry `time_busy`, so a session busy again after an idle counts.
 //!
 //! Polled every 2 s (upstream cadence), broadcast only on change. Cost discipline: database
 //! connections stay open, nothing is re-queried unless the file's mtime changed, the rollout tail
@@ -122,6 +125,7 @@ struct Ctx {
     rollout_sig: u64,
     rollout_last: Vec<Activity>,
     opencode: DbCache,
+    freecode: DbCache,
 }
 
 impl Ctx {
@@ -136,6 +140,7 @@ impl Ctx {
             rollout_sig: 0,
             rollout_last: Vec::new(),
             opencode: DbCache::new(crate::opencode::db_path().unwrap_or_default()),
+            freecode: DbCache::new(freecode_db_path()),
         }
     }
 }
@@ -585,6 +590,69 @@ fn opencode_activity(ctx: &mut Ctx) -> Vec<Activity> {
     })
 }
 
+// ---------------- FreeCode ----------------
+
+/// FreeCode's own OpenCode-format database. Read-only; FreeCode keeps writing it as before.
+pub fn freecode_db_path() -> std::path::PathBuf {
+    dirs::home_dir().unwrap_or_default().join(".freecode").join("native").join("data").join("opencode").join("opencode.db")
+}
+
+/// FreeCode stores the model as JSON (`{"id":"free","providerID":"freecode"}`): show its id.
+fn freecode_model(raw: Option<&str>) -> Option<String> {
+    let raw = raw?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(v) => v.get("id").and_then(|x| x.as_str()).map(str::to_string),
+        Err(_) => Some(raw.to_string()),
+    }
+}
+
+/// Same rule as OpenCode (a session written within the window and not idle = working), plus
+/// FreeCode's `time_busy`: a session that went idle and then busy again keeps its old `time_idle`.
+fn freecode_activity(ctx: &mut Ctx) -> Vec<Activity> {
+    if !ctx.freecode.path.is_file() {
+        let p = freecode_db_path();
+        if !p.is_file() {
+            return Vec::new();
+        }
+        ctx.freecode = DbCache::new(p);
+    }
+    let now = now_ms();
+    if ctx.freecode.last.iter().any(|a| now.saturating_sub(a.since) >= OPENCODE_ACTIVE_WINDOW_MS) {
+        ctx.freecode.checked_once = false;
+    }
+    ctx.freecode.refresh(|conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT title, model, time_updated FROM session_v2
+                 WHERE time_archived IS NULL AND time_updated >= ?1
+                   AND (time_idle IS NULL OR (time_busy IS NOT NULL AND time_busy > time_idle))
+                 ORDER BY time_updated DESC LIMIT 6",
+            )
+            .ok()?;
+        let floor = now_ms().saturating_sub(OPENCODE_ACTIVE_WINDOW_MS) as i64;
+        let rows = stmt
+            .query_map([floor], |r| {
+                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2)?))
+            })
+            .ok()?;
+        let mut out = Vec::new();
+        for (title, model, updated) in rows.flatten() {
+            let Some(at) = updated.filter(|t| *t >= 0).map(|t| t as u64) else { continue };
+            out.push(Activity {
+                provider: "freecode".into(),
+                state: "busy".into(),
+                name: title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "Untitled session".into()),
+                detail: freecode_model(model.as_deref()).unwrap_or_else(|| "Working".into()),
+                since: at,
+            });
+        }
+        Some(out)
+    })
+}
+
 // ---------------- Putting it together ----------------
 
 #[derive(Clone, Copy, Default)]
@@ -593,6 +661,7 @@ pub struct Presence {
     codex: bool,
     gemini: bool,
     opencode: bool,
+    freecode: bool,
 }
 
 fn presence() -> Presence {
@@ -601,6 +670,7 @@ fn presence() -> Presence {
         codex: crate::codex::present(),
         gemini: crate::antigravity::present(),
         opencode: crate::opencode::present(),
+        freecode: freecode_db_path().is_file(),
     }
 }
 
@@ -618,6 +688,9 @@ fn read_all(p: Presence, ctx: &mut Ctx) -> Vec<Activity> {
     }
     if p.opencode {
         all.extend(opencode_activity(ctx));
+    }
+    if p.freecode {
+        all.extend(freecode_activity(ctx));
     }
     all
 }
@@ -716,6 +789,34 @@ mod tests {
 
     fn session_table() -> String {
         "CREATE TABLE session_v2(id TEXT, title TEXT, model TEXT, cost REAL, time_updated INTEGER, time_idle INTEGER, time_archived INTEGER);".into()
+    }
+
+    #[test]
+    fn freecode_working_counts_busy_again_sessions_and_names_the_model() {
+        let now = now_ms() as i64;
+        let p = temp_db(
+            "freecode",
+            &format!(
+                "CREATE TABLE session_v2(id TEXT, title TEXT, model TEXT, time_updated INTEGER, time_busy INTEGER, time_idle INTEGER, time_archived INTEGER);
+                 INSERT INTO session_v2 VALUES ('a','Fresh run','{{\"id\":\"free\",\"providerID\":\"freecode\"}}',{now},{now},NULL,NULL);
+                 INSERT INTO session_v2 VALUES ('b','Busy again','{{\"id\":\"gemini-neon\",\"providerID\":\"freecode\"}}',{now},{now},{},NULL);
+                 INSERT INTO session_v2 VALUES ('c','Went idle','x',{now},{},{now},NULL);
+                 INSERT INTO session_v2 VALUES ('d','Archived','x',{now},{now},NULL,{now});
+                 INSERT INTO session_v2 VALUES ('e','Stale','x',{},NULL,NULL,NULL);",
+                now - 5_000,
+                now - 5_000,
+                now - 600_000
+            ),
+        );
+        let mut ctx = Ctx::new();
+        ctx.freecode = DbCache::new(p);
+        let mut acts = freecode_activity(&mut ctx);
+        acts.sort_by(|a, b| a.name.cmp(&b.name));
+        let names: Vec<_> = acts.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Busy again", "Fresh run"]);
+        assert!(acts.iter().all(|a| a.provider == "freecode" && a.state == "busy"));
+        assert_eq!(acts[0].detail, "gemini-neon");
+        assert_eq!(acts[1].detail, "free");
     }
 
     #[test]
